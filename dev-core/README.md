@@ -94,7 +94,7 @@ TDD 開発フレームワーク。t-wada 式 TDD、FSD、Clean Architecture、DD
 | タイミング | 処理 | 実体 |
 |-----------|------|------|
 | SessionStart | allowlist済みrepository metadata + 未完了planのpath/status + 作業規律（リスクに応じた検証、証拠の再利用条件、承認を求める対象、同じ経路での Three Strikes）の注入 | scripts/session-start-context.sh |
-| PreToolUse:Bash | 代表的な誤操作の tripwire。止める: rm -r でのルート・ホームの削除、main/master への強制 push、DB クライアントでの DROP/TRUNCATE。確認に回す: 作業ツリーを捨てる git 操作（reset の hard、clean の force、restore . など）。引用符の中身と heredoc の本文はコマンドとして照合しない（DB クライアントやシェルに heredoc で渡した本文は、SQL・スクリプトとして照合する） | scripts/block-dangerous-commands.sh |
+| PreToolUse:Bash | 代表的な誤操作の tripwire。止める: rm -r でのルート・ホームの削除、main/master への強制 push、DB クライアントでの DROP/TRUNCATE。確認に回す: 作業ツリーを捨てる git 操作（reset の hard、clean の force、restore . など）。`sudo`・`env`・`timeout`・`mise exec` などの前置きは読み飛ばし、実行されるコマンドを見る（見落とす書き方は、スクリプトの冒頭に書いた）。引用符の中身と heredoc の本文はコマンドとして照合しない（DB クライアントやシェルに heredoc で渡した本文は、SQL・スクリプトとして照合する） | scripts/block-dangerous-commands.sh |
 | PostToolUse:Write\|Edit | 編集したファイルの整形。Prettier と ruff は設定があるとき、cargo fmt は Cargo.toml があるとき、gofmt は入っていれば動く | scripts/format-changed-file.sh |
 | Stop | 停止前の検出: 追加行のデバッグ残骸（console.log/debugger 等）、テストファイルに追加された focus/skip マーカー、テストファイルの削除。未追跡の新規ファイルも対象 | scripts/stop-quality-gate.sh |
 
@@ -171,6 +171,13 @@ ultracode は 2.1.284 から effort と切り離されました。`/effort` の�
 - 親が Fable のときに実行系を安くしたい: `CLAUDE_CODE_SUBAGENT_MODEL=opus`。実行系は opus alias の指すモデル（Anthropic API では Opus 5.5）の medium（frontmatter の固定）で動く。Fable 5.2 の入出力の単価は Opus 5.5 の 2 倍（100 万トークンあたり、Fable 5.2 は入力 $8・出力 $40、Opus 5.5 は入力 $4・出力 $20）。model を省略している実行系にだけ効き、レビュー系は `inherit` なので親のモデルのまま。この変数は親のモデルに関係なく効くので、親を Sonnet などに戻すときは外す
 
 出典（2026-11-12 確認）: [sub-agents の Choose an effort level](https://code.claude.com/docs/en/sub-agents#choose-an-effort-level)、[sub-agents の Choose a model](https://code.claude.com/docs/en/sub-agents#choose-a-model)、[model-config の Adjust effort level](https://code.claude.com/docs/en/model-config#adjust-effort-level)、[model-config の alias 表](https://code.claude.com/docs/en/model-config#model-aliases)、[Claude Code CHANGELOG の 2.1.284・2.1.292・2.1.316・2.1.317・2.1.321](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)、[Pricing](https://platform.claude.com/docs/en/about-claude/pricing)、[anthropics/claude-code#79866](https://github.com/anthropics/claude-code/issues/79866)
+
+## 5.3.1 の変更点
+
+- **フック**: 危険コマンドのフックが、`mise exec` / `mise x` の後ろのコマンドを見ていなかったのを直した。`mise exec -- git push -f origin main` や `mise exec -c 'rm -rf /'` も、前置きの無い形と同じように止める。`-c` は、くっつけた形（`-c'...'`）、`=` でつないだ形（`-c='...'`）、短いオプションの束（`-qc '...'`）も見る。`mise run` は、何を実行するかをコマンドの文字からは読めないので、これまでどおり通す
+- **フック**: 前置きは、`/usr/bin/sudo` や `~/.local/bin/mise` のようにパス付きで書いても読み飛ばす
+- **フック**: `bash -c` や `eval` に渡した複数行の文字列を、1 行につないで読んでいたのを直した。2 行目以降の危険なコマンドを見落とし、逆に、次の行の語を引数と取り違えて無害なコマンドを止めることがあった
+- **フック**: `rm -rf ${HOME}/*` も止める（`$HOME/*` は前から止めていた）
 
 ## 5.3.0 の変更点
 
