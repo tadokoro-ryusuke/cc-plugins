@@ -11,11 +11,19 @@
 # 見ない。$( ) とバッククォート、${x:-$( )}、引用符なしの heredoc の中の $( ) は、別のコマンドとして見る。
 # $( ) の終わりは、本体を同じ字句解析で走査して探す（引用符・コメント・heredoc の中の括弧は数えない）。
 # 既知の制約: case の「パターン)」を含む $( ) は終わりを早く見誤る。パイプで渡した SQL やスクリプト
-# （cat <<EOF | psql など）は見ない。SQL の文字列リテラルの中の DROP / TRUNCATE も止める（止める側の誤検知）。
+# （cat <<EOF | psql など）と、-c の文字列の中のコマンドへ外側から渡した heredoc（bash -c 'psql' <<EOF など）は
+# 見ない。SQL の文字列リテラルの中の DROP / TRUNCATE も止める（止める側の誤検知）。
 # 関数の中で IFS を空にしてから検査を呼ぶような使い方は想定しない。
 # 置換は外側の語の一部として残すので、置換の後ろの語も外側の同じコマンドの引数になる。
-# if・then・sudo・env・command・xargs・nice・timeout などの前置きは、オプションとその値を読み飛ばす。
-# bash -c / -lc など、eval、env -S の中の文字列は2段まで見る。
+# if・then・sudo・env・command・xargs・nice・timeout・mise exec などの前置きは、オプションとその値を読み飛ばす。
+# ただし、次の形では、後ろや中のコマンドを見落とすことがある。
+#   - sudo・env・xargs・timeout・nice の、束ねたオプション（sudo -nu root）と、値を空白で区切った長いオプション
+#     （sudo --user root）
+#   - time -f、exec -a、stdbuf -o など、値を次の語で取るオプション
+#   - 変数を含む前置き（sudo $OPTS rm）と、コマンドの前に書いたリダイレクト（2>/dev/null rm）
+#   - くっつけた env -S'...'、$'...'、mise en -s '...'
+#   - 値を取るオプションが付いたシェルに heredoc で渡したスクリプト（bash -euo pipefail <<EOF）
+# bash -c / -lc など、mise exec -c、eval、env -S の中の文字列は2段まで見る。
 #
 #   block（exit 2）: rm -r で / ・ ~ ・ $HOME を消す、main / master への強制 push（-f / --force /
 #                    +refspec。宛先を書かないときは今のブランチ）、DB クライアントでの DROP / TRUNCATE
@@ -56,11 +64,12 @@ add_block() { BLOCK_REASONS="${BLOCK_REASONS}- $1
 add_ask() { ASK_REASONS="${ASK_REASONS}- $1
 "; }
 
-# コマンド文字列を字句解析し、語は "W<TAB>値"、コマンドの区切りは "S" の1行ずつに出す。
+# コマンド文字列を字句解析し、語は "W<TAB>値"、コマンドの区切りは "S" の1行ずつに出す。語の中の改行は \037 に
+# 置き換えて渡し、check_text で戻す（-c の文字列では、改行がコマンドの区切りになる）。
 lex_commands() {
   printf '%s' "$1" | awk '
     # 語と区切りを出す。quiet のとき（置換の終わりを探すための走査）は何も出さない
-    function emit() { if (inword) { if (!quiet) { gsub(/\n/, " ", word); outbuf = outbuf "W\t" word "\n" } word = ""; inword = 0 } }
+    function emit() { if (inword) { if (!quiet) { gsub(/\n/, "\037", word); outbuf = outbuf "W\t" word "\n" } word = ""; inword = 0 } }
     function sep() { emit(); if (!quiet) outbuf = outbuf "S\n" }
     function flush() { if (!quiet && outbuf != "") { printf "%s", outbuf; outbuf = "" } }
     # "$(" の "(" の位置 p から、対応する ")" の位置を返す（無ければ 0）。本体を同じ字句解析で
@@ -138,7 +147,8 @@ lex_commands() {
         if (mode == "S") { if (c == "\047") mode = "N"; else word = word c; continue }
         if (mode == "D") {
           if (c == "\"") { mode = "N"; continue }
-          if (c == "\\" && index("$`\"\\\n", nx) > 0) { word = word nx; i++; continue }
+          if (c == "\\" && nx == "\n") { i++; continue } # 行末の \ は、改行ごと消える（折り返し）
+          if (c == "\\" && index("$`\"\\", nx) > 0) { word = word nx; i++; continue }
           if (c == "$" && nx == "(") { i = subst(s, i, n, close_paren(s, i + 1, n), 2); continue }
           if (c == "`") { i = subst(s, i, n, close_tick(s, i, n), 1); continue }
           word = word c; continue
@@ -244,7 +254,7 @@ check_rm() {
     # ~ と $HOME はパターン側で展開されないよう引用符で囲む（語の側は展開前の文字列のまま）
     # shellcheck disable=SC2088,SC2016
     case "$arg" in
-      /|/\*|'~'|'~/'|'~/*'|'$HOME'|'$HOME/'|'$HOME/*'|'${HOME}'|'${HOME}/')
+      /|/\*|'~'|'~/'|'~/*'|'$HOME'|'$HOME/'|'$HOME/*'|'${HOME}'|'${HOME}/'|'${HOME}/*')
         add_block "rm -r でルートかホームを消す: rm $*" ;;
     esac
   done
@@ -328,7 +338,8 @@ check_git() {
 }
 
 check_sql() {
-  if printf '%s' "$1" | grep -qiE '(^|[^[:alnum:]_])(drop[[:space:]]+(table|database|schema)|truncate)([^[:alnum:]_]|$)'; then
+  # grep は行ごとに照合するので、DROP と TABLE の間の改行を空白にそろえる
+  if printf '%s' "${1//$NL/ }" | grep -qiE '(^|[^[:alnum:]_])(drop[[:space:]]+(table|database|schema)|truncate)([^[:alnum:]_]|$)'; then
     add_block "DB クライアントでの DROP / TRUNCATE"
   fi
 }
@@ -338,10 +349,12 @@ check_words() {
   local depth="$1"
   shift
   local -a w=("$@")
-  local n="${#w[@]}" i=0
-  # 前置き（予約語・sudo・env・command・xargs など）を、オプションとその値ごと読み飛ばす
+  local n="${#w[@]}" i=0 text
+  # 前置き（予約語・sudo・env・command・xargs など）を、オプションとその値ごと読み飛ばす。
+  # /usr/bin/sudo のように書いた前置きも見分けられるように、パスを外して照合する（代入は元の語で見分ける）
   while [ "$i" -lt "$n" ]; do
-    case "${w[$i]}" in
+    case "${w[$i]}" in [A-Za-z_]*=*) i=$((i + 1)); continue ;; esac
+    case "${w[$i]##*/}" in
       if|then|elif|else|do|while|until|'!'|'{'|'}') i=$((i + 1)) ;;
       sudo)
         i=$((i + 1))
@@ -360,7 +373,8 @@ check_words() {
             --) i=$((i + 1)); break ;;
             -u|-C|--unset|--chdir) i=$((i + 2)) ;;
             -S|--split-string)
-              [ "$((i + 1))" -lt "$n" ] && check_text "${w[$((i + 1))]}" "$((depth + 1))"
+              # env -S はシェルを通さずに語を分ける。改行も、コマンドの区切りではなく、ただの空白になる
+              [ "$((i + 1))" -lt "$n" ] && check_text "${w[$((i + 1))]//$NL/ }" "$((depth + 1))"
               i=$((i + 2)) ;;
             -*) i=$((i + 1)) ;;
             *=*) i=$((i + 1)) ;;
@@ -405,10 +419,49 @@ check_words() {
             *) break ;;
           esac
         done ;;
+      mise)
+        # mise exec / mise x は、-- の後ろが実行するコマンド。前にある道具の指定とオプションは読み飛ばす。
+        # -c の文字列はシェルに渡るので中を見る。mise run などは、何を実行するかをここからは読めない
+        i=$((i + 1))
+        while [ "$i" -lt "$n" ]; do
+          case "${w[$i]}" in
+            exec|x) i=$((i + 1)); break ;;
+            --cd|--env|--jobs|--profile|--tool|--shell|--output|--log-level) i=$((i + 2)) ;;
+            -[!-]*)
+              # -C ./app も、束ねた -qC ./app も、値を取る文字で終わるなら次の語がその値。-C./app なら値は同じ語の中
+              text="${w[$i]#-}"
+              text="${text#"${text%%[CEjPts]*}"}"
+              i=$((i + 1))
+              [ "${#text}" -eq 1 ] && i=$((i + 1)) ;;
+            -*) i=$((i + 1)) ;;
+            *) return 0 ;;
+          esac
+        done
+        while [ "$i" -lt "$n" ]; do
+          case "${w[$i]}" in
+            --) i=$((i + 1)); break ;;
+            --command)
+              [ "$((i + 1))" -lt "$n" ] && check_text "${w[$((i + 1))]}" "$((depth + 1))"
+              return 0 ;;
+            --command=*) check_text "${w[$i]#--command=}" "$((depth + 1))"; return 0 ;;
+            -[!-]*)
+              # -c '...'、-c'...'、-c='...'、-qc '...'。-C など値を取るオプションの後ろは、その値なので見ない
+              text="${w[$i]#-}"
+              case "${text%%[CEjPts]*}" in
+                *c*)
+                  text="${text#*c}"
+                  text="${text#=}"
+                  [ -z "$text" ] && [ "$((i + 1))" -lt "$n" ] && text="${w[$((i + 1))]}"
+                  check_text "$text" "$((depth + 1))"
+                  return 0 ;;
+              esac
+              i=$((i + 1)) ;;
+            *) i=$((i + 1)) ;;
+          esac
+        done ;;
       time|nohup|exec|builtin|stdbuf|setsid)
         i=$((i + 1))
         while [ "$i" -lt "$n" ] && [[ "${w[$i]}" == -* ]]; do i=$((i + 1)); done ;;
-      [A-Za-z_]*=*) i=$((i + 1)) ;;
       *) break ;;
     esac
   done
@@ -484,7 +537,9 @@ check_text() {
       H"$TAB"*)
         body="${line#H"$TAB"}"
         HEREDOCS+=("${body//$US/$NL}") ;;
-      *) seg+=("${line#W"$TAB"}") ;;
+      *)
+        line="${line#W"$TAB"}"
+        seg+=("${line//$US/$NL}") ;;
     esac
   done
   [ "${#seg[@]}" -gt 0 ] && check_words "$depth" "${seg[@]}"

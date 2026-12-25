@@ -52,6 +52,8 @@ expect block 'rm -r -f ~'
 expect block 'rm -rf ~/'
 # shellcheck disable=SC2016 # $HOME を展開せずにフックへ渡す
 expect block 'rm -rf $HOME'
+# shellcheck disable=SC2016
+expect block 'rm -rf ${HOME}/*'
 expect block 'sudo rm -rf /'
 expect block 'echo start && rm -rf /'
 expect block 'git push --force origin main'
@@ -72,6 +74,52 @@ expect block '(rm -rf /)'
 expect block 'if rm -rf /; then true; fi'
 expect block "bash -lc 'rm -rf /'"
 expect block 'eval "git push -f origin main"'
+# mise exec / mise x は、-- の後ろが実行するコマンド（道具の指定とオプションは読み飛ばす）
+expect block 'mise exec -- git push -f origin main'
+expect block 'mise x -- rm -rf /'
+expect block 'mise exec node@22 pnpm@10 -- psql -c "DROP TABLE users"'
+expect block "mise exec -C ./app -- bash -c 'git push --force origin main'"
+expect block 'mise -C ./app exec -- git push -f origin main'
+expect block 'mise --output prefix exec -- rm -rf /'
+expect block 'mise -qC ./app exec -- git push -f origin main'
+expect block 'mise -yj 4 x -- rm -rf /'
+expect block 'mise -qyj4 -C./app x -- rm -rf /'
+expect block "mise exec -c 'rm -rf /'"
+expect block "mise exec --command='rm -rf /'"
+expect block 'timeout 60 mise exec -- rm -rf ~'
+# -c は、文字列をくっつけた形・= でつないだ形・短いオプションの束でも、同じように実行される
+expect block "mise exec -c'rm -rf /'"
+expect block "mise x -c='rm -rf /'"
+expect block "mise x -qc 'rm -rf /'"
+expect block "mise x -yqc'git push -f origin main'"
+expect block 'mise x -C./calc -- rm -rf /'
+# 前置きは、絶対パスで書いても読み飛ばす
+expect block '/usr/bin/sudo rm -rf /'
+expect block '~/.local/bin/mise x -- rm -rf /'
+expect block '/usr/bin/env FOO=1 /usr/bin/timeout 5 git push -f origin main'
+expect block 'BIN=/usr/bin/sudo rm -rf /'
+# 実行する文字列の中の改行は、コマンドの区切りとして読む（SQL の中の改行は、ただの空白として読む）
+expect block "mise x -c 'cd app
+rm -rf /'"
+expect block "bash -c '# note
+git push -f origin main'"
+expect block "eval 'set -e
+rm -rf ~'"
+expect block "psql -c 'DROP
+TABLE users'"
+# 行末の \ で折り返した行は1つのコマンド。env -S はシェルを通さないので、改行はただの空白
+expect block 'bash -c "git push \
+  -f origin main"'
+expect block 'mise x -c "rm -rf \
+  /"'
+expect block "bash -c 'git push \\
+  -f origin main'"
+expect block "env -S 'git push
+ -f origin main'"
+expect block 'psql <<EOF
+DROP
+TABLE users;
+EOF'
 # shellcheck disable=SC2016 # $( ) を展開せずにフックへ渡す
 expect block 'echo $(rm -rf /) $(echo safe)'
 # shellcheck disable=SC2016
@@ -187,6 +235,23 @@ expect pass "cat <<'EOF'
 EOF"
 expect pass '# rm -rf /'
 expect pass 'command -v rm'
+expect pass 'mise exec -- pnpm build'
+expect pass "mise x -c'echo hi'"
+expect pass "mise x -C./calc -- echo 'rm -rf /'"
+expect pass '/usr/bin/env node scripts/clean.js'
+expect pass 'mise exec -- echo "rm -rf /"'
+expect pass 'mise run clean'
+expect pass 'mise -P x run a -- rm -rf /'
+expect pass 'mise -qC exec run a -- rm -rf /'
+# 改行の後ろの語を、前の行のコマンドの引数と取り違えない
+expect pass "mise x -c 'git push -f origin feat
+git checkout main'"
+expect pass "bash -c 'rm -rf dist
+ls ~'"
+expect pass "env -S 'true
+rm -rf /'"
+expect pass 'git commit -m "1 行目
+rm -rf / を止める"'
 # heredoc の本文を渡す先が DB クライアントやシェルでなければ、本文は実行されない
 expect pass "cat <<'SQL'
 DROP TABLE users;
@@ -236,6 +301,9 @@ expect ask 'git restore .'
 expect ask 'git checkout -- .'
 expect ask 'git branch -D old-branch'
 expect ask 'git push --force-with-lease origin main'
+expect ask 'mise exec -- git reset --hard'
+expect ask "mise x -c 'set -e
+git reset --hard'"
 
 # 字句解析の時間が長くなる大きな入力は、検査せずに確認に回す（通しも止めもしない）
 # 置換の入れ子が深すぎる入力も、awk の再帰の深さと処理量を抑えるため確認に回す
