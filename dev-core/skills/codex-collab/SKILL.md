@@ -33,13 +33,13 @@ Claude Code と Codex の協働開発を駆動する運用スキル。片方の�
 
 | 面 | 向く場面 | 入口 |
 |---|---|---|
-| codex-plugin-cc | 単発のレビュー、レスキュー。Herdr の外 | `/codex:review` など（下の表） |
+| codex-plugin-cc | 単発のレビュー、レスキュー。Herdr を使わない作業 | `/codex:review` など（下の表） |
 | Herdr の端末 | 見える場所で動かしたい、途中で介入したい、実装を続けて任せたい、複数の役を並べたい | `/dev-core:herdr-design`、`/dev-core:herdr-execute` |
-| `codex exec` を親が直接実行 | 読み取り専用の一発実行。親が自分でレビューを取るとき、effort や返却の形式を決めたいとき。Herdr の外 | [references/codex-roles.md](references/codex-roles.md) の起動の引数 |
+| `codex exec` を親が直接実行 | 読み取り専用の一発実行。親が自分でレビューを取るとき、effort や返却の形式を決めたいとき。Herdr を使わない作業か、端末を操作できないとき | [references/codex-roles.md](references/codex-roles.md) の起動の引数 |
 
 - 文面を渡せる面（Herdr の端末、`codex exec`、`/codex:rescue`）では、渡す文面と結果の扱いを同じ契約に従わせる → [references/codex-handoff.md](references/codex-handoff.md)。`/codex:review` は文面を受け取らない組み込みのレビューなので、ジョブの ID とレビューした Git の範囲を証拠として記録する。返却の形式を指定したいレビューは `codex exec` で渡す
 - Herdr の端末の扱い（面の検出、状態、承認待ち、後始末）→ [references/herdr-terminals.md](references/herdr-terminals.md)
-- 頼まれていないのに Herdr の端末を立てない。Herdr を使うのは、ユーザーが Herdr を名指ししたときか、上の workflow を起動したときにする。
+- 頼まれていないのに Herdr の端末を立てない。Herdr を使うのは、ユーザーが Herdr を名指ししたときか、上の workflow を起動したときにする。Herdr の中で動いていても、どちらでもなければ、ほかの面を使う。
 
 ## codex-plugin-cc
 
@@ -103,7 +103,7 @@ Codex を「前段（自分）の自己申告を信用しない独立検証者�
 同じ修正経路で類似の修正が **3 回失敗したら、その経路を止める**（正本: `dev-core:debug`）。4 回目を試みず、試行の履歴、各試行が失敗した理由、根本の仮説、推奨をユーザーに報告して判断を委ねる。
 
 - Codex へのレスキュー（別モデルの視点）は推奨の選択肢として示す。起動するのは、ユーザーが同意したときか、計画や依頼（「Codex に委譲して」など）で事前に許可されているときだけにする。
-- codex-plugin-cc の rescue は既定で書き込み可能なモードで動く。許可が診断に限られるときは、読み取り専用で診断だけを依頼すると明示する。
+- codex-plugin-cc の rescue は既定で書き込み可能なモードで動く。許可が診断に限られるときは、読み取り専用で診断だけを依頼すると明示し、`--fresh` で起動する（理由 → [references/codex-roles.md](references/codex-roles.md)）。
 - 委譲するときは試行の履歴も渡し、担当の交代で回数をリセットしない。
 - レスキューの出力と変更は Zero Trust で扱い、実ファイルと検証の出力で確かめてから受け入れる。
 
