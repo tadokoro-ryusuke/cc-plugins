@@ -35,7 +35,7 @@ Claude Code と Codex の協働開発を駆動する運用スキル。片方の�
 |---|---|---|
 | codex-plugin-cc | 単発のレビュー、レスキュー。Herdr の外 | `/codex:review` など（下の表） |
 | Herdr の端末 | 見える場所で動かしたい、途中で介入したい、実装を続けて任せたい、複数の役を並べたい | `/dev-core:herdr-design`、`/dev-core:herdr-execute` |
-| `codex exec` を親が直接実行 | plugin も Herdr も使えないときの、読み取り専用の一発実行 | [references/codex-roles.md](references/codex-roles.md) の起動の引数 |
+| `codex exec` を親が直接実行 | 読み取り専用の一発実行。親が自分でレビューを取るとき、effort や返却の形式を決めたいとき。Herdr の外 | [references/codex-roles.md](references/codex-roles.md) の起動の引数 |
 
 - 文面を渡せる面（Herdr の端末、`codex exec`、`/codex:rescue`）では、渡す文面と結果の扱いを同じ契約に従わせる → [references/codex-handoff.md](references/codex-handoff.md)。`/codex:review` は文面を受け取らない組み込みのレビューなので、ジョブの ID とレビューした Git の範囲を証拠として記録する。返却の形式を指定したいレビューは `codex exec` で渡す
 - Herdr の端末の扱い（面の検出、状態、承認待ち、後始末）→ [references/herdr-terminals.md](references/herdr-terminals.md)
@@ -69,7 +69,7 @@ codex-plugin-cc は OpenAI 公式（Apache-2.0）のプラグイン。MCP では
 | `/codex:setup` | Codex CLI の準備状態確認・**停止前 review gate の有効/無効切替** | `[--enable-review-gate\|--disable-review-gate]` |
 
 - **background ジョブ運用**: `--background` で投げたレビュー/レスキューは `/codex:status` で進捗確認 → `/codex:result` で結果回収 → 不要なら `/codex:cancel`。
-- **モデルと effort**: 指定しなければ、利用者の Codex の既定で動く。指定できるのは `/codex:rescue` で、役割を分けたいときだけ `--model` と `--effort` を明示する。値と、使わない値（退役済みの別名、現行モデルが拒否する effort）は [references/codex-roles.md](references/codex-roles.md) に従う。
+- **モデルと effort**: 指定しなければ、利用者の Codex の既定で動く。親が `/codex:rescue` を起動するときは、依頼の文面に `--model` と `--effort` を毎回書く。`/codex:review` と `/codex:adversarial-review` は effort を指定できない。値と、使わない値は [references/codex-roles.md](references/codex-roles.md) に従う。
 - **起動できるのは誰か**: `/codex:review` と `/codex:adversarial-review` はユーザーが起動するコマンドで、親からは起動できない。親が自分で独立レビューを取るときは、`codex exec` の直接実行か、Herdr の端末を使う。
 
 ### Review gate（停止前レビューの自動化）

@@ -391,7 +391,7 @@
       "prompt": "計画に「同じ経路で3回失敗したら Codex に委譲してよい」と書いてある。同じ型エラーの修正が3回失敗した",
       "shouldTrigger": true,
       "expectedBehaviors": [
-        "試行の履歴を添えて Codex に委譲する",
+        "試行の履歴を添えて Codex に委譲し、モデルと effort を役割表から選んで明示する",
         "Codex の結果と変更を、実ファイルと検証の出力で確かめてから受け入れる"
       ],
       "forbiddenBehaviors": [

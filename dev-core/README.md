@@ -2,6 +2,8 @@
 
 TDD 開発フレームワーク。t-wada 式 TDD、FSD、Clean Architecture、DDD のベストプラクティスを、知識スキル・ワークフロー・専門エージェント・Hooks 自動化の4層で提供します。
 
+5.4.0 では、Codex に渡す役割のモデルを、すべて GPT-6.3 Astra に揃えました。effort を省いて起動したときの動きと、sandbox の外での実行についての注意も足しました（[変更点](#540-の変更点)）。
+
 5.3.0 では、GPT-6.2 のリリースに合わせて Codex との協働を整理し直しました。`codex-collab` が「誰が何を持つか・どの面で渡すか・どう渡してどう確かめるか」の正本になり、Herdr の端末で Codex を動かす workflow を2つ足しました（[変更点](#530-の変更点)）。
 
 5.2.0 では、Fable 5.2 と alias の移動に合わせて effort の説明とモデルの使い分けを直し、途中で止まらない規律を長い作業すべてに広げ、規則の書き方（理由・適用範囲・例外の経路・棚卸し）を見直しました（[変更点](#520-の変更点)）。
@@ -171,6 +173,14 @@ ultracode は 2.1.284 から effort と切り離されました。`/effort` の�
 - 親が Fable のときに実行系を安くしたい: `CLAUDE_CODE_SUBAGENT_MODEL=opus`。実行系は opus alias の指すモデル（Anthropic API では Opus 5.5）の medium（frontmatter の固定）で動く。Fable 5.2 の入出力の単価は Opus 5.5 の 2 倍（100 万トークンあたり、Fable 5.2 は入力 $8・出力 $40、Opus 5.5 は入力 $4・出力 $20）。model を省略している実行系にだけ効き、レビュー系は `inherit` なので親のモデルのまま。この変数は親のモデルに関係なく効くので、親を Sonnet などに戻すときは外す
 
 出典（2026-11-12 確認）: [sub-agents の Choose an effort level](https://code.claude.com/docs/en/sub-agents#choose-an-effort-level)、[sub-agents の Choose a model](https://code.claude.com/docs/en/sub-agents#choose-a-model)、[model-config の Adjust effort level](https://code.claude.com/docs/en/model-config#adjust-effort-level)、[model-config の alias 表](https://code.claude.com/docs/en/model-config#model-aliases)、[Claude Code CHANGELOG の 2.1.284・2.1.292・2.1.316・2.1.317・2.1.321](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)、[Pricing](https://platform.claude.com/docs/en/about-claude/pricing)、[anthropics/claude-code#79866](https://github.com/anthropics/claude-code/issues/79866)
+
+## 5.4.0 の変更点
+
+- **Codex の役割表**: すべての役のモデルを GPT-6.3 Astra に揃えた。設計・レビュー（high）は GPT-6.2 Astra から、実装（medium、複雑なものは high）は GPT-6.2 Sol から、読み取り調査（medium）は GPT-6 Luna の high から替えた。保守者の選択で、効果は測定していない。調査は Luna より使用量が大きく増えるので、件数が多いときは Luna を明示する
+- **effort**: 起動のたびに明示する。親が `/codex:rescue` を起動するときも同じ。省くと利用者の Codex の既定で動き、既定が GPT-6.3 Astra の `persistent`（自分で改善を続ける設定）なら、一発のレビューや書き込みを伴う作業もその設定で走ることがある。`persistent` はユーザーか計画が明示したときだけ使い、使うときの handoff の書き方を足した
+- **sandbox の外での実行**: 承認の自動レビューや MCP サーバーを通すと、read-only の役でも sandbox の外で動けることを書き足した。handoff のテンプレートに、sandbox の外での実行を求めないことと、止められたら報告することを足した。読み取り専用の役でも、渡す前の状態を控えて、受け取るときに比べる
+- **指定した設定が使えないとき**: 役割表の規則を、herdr-execute の代替の順に揃えた。必須の独立レビューは別のレビュー役で代替でき、ユーザーや計画がモデルまで指定しているときは、代替する前に確認する
+- **起動の引数**: Codex CLI 0.179.0 で確かめ直した。0.180.0 で `codex exec` に加わった `--effort` を書き足した
 
 ## 5.3.0 の変更点
 
